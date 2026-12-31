@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Studio entry supports Sanity Studio v7 as well as v6. The `sanity` peer is now
+  `^6.27.0 || ^7.0.0` and the `react` peer `^19.2.2`, the ranges Studio v6 and v7 themselves declare.
+- `@sanity/ui` and `@sanity/icons` are regular dependencies rather than optional peers. A Studio
+  shares its own copies when the versions match. A host that only uses `/core`, `/storage` or
+  `/server` now installs them as well, though nothing outside `/studio` imports them.
+
+### Removed
+
+- Support for Studio 6.0 to 6.26 and for React below 19.2.2. Update `sanity` and `react` before
+  updating this package.
+
 ## [0.2.0] - 2026-11-24
 
 ### Added
