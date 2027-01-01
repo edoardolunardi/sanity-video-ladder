@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
 ### Changed
 
 - The Studio entry supports Sanity Studio v7 as well as v6. The `sanity` peer is now
