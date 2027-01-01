@@ -31,8 +31,10 @@ it only presigns, lists and deletes.
 npm install sanity-video-ladder
 ```
 
-The Studio entry needs `sanity` 6, `react` 19, `@sanity/ui` 4, `@sanity/icons` 5 and
-`styled-components` 6, which a Studio already has. Every entry needs `@sanity/client` 7 or later.
+The Studio entry needs Sanity Studio v6 (6.27 or later) or v7, `react` 19.2.2 or later and
+`styled-components` 6, which a Studio already has. It brings `@sanity/ui` 4 and `@sanity/icons` 5 as
+its own dependencies and shares the Studio's copies when the versions match. Every entry needs
+`@sanity/client` 7 or later.
 
 ## Use
 
