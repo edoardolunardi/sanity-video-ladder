@@ -13,9 +13,18 @@ All notable changes to this project are documented here. The format follows
 - `@sanity/ui` and `@sanity/icons` are regular dependencies rather than optional peers. A Studio
   shares its own copies when the versions match. A host that only uses `/core`, `/storage` or
   `/server` now installs them as well, though nothing outside `/studio` imports them.
+- `/storage` and `/server` sign their bucket calls with `aws4fetch` instead of the AWS SDK, so a server
+  bundle carries a few kilobytes in place of the SDK. The requests, the signed headers and the
+  answers are the same.
+
+### Fixed
+
+- The endpoint works on Cloudflare Workers. The AWS SDK mixed its Node and browser builds in a Worker
+  bundle, so every upload, listing, download and delete answered 500.
 
 ### Removed
 
+- The undocumented second argument of `createStorage`, which took an AWS `S3Client`.
 - Support for Studio 6.0 to 6.26 and for React below 19.2.2. Update `sanity` and `react` before
   updating this package.
 

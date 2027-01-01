@@ -72,11 +72,10 @@
     "prepare": "lefthook install"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1146.0",
-    "@aws-sdk/s3-request-presigner": "^3.1146.0",
     "@mediabunny/aac-encoder": "^1.61.1",
     "@sanity/icons": "^5",
     "@sanity/ui": "^4",
+    "aws4fetch": "^1.0.20",
     "mediabunny": "^1.61.1"
   },
   "peerDependencies": {

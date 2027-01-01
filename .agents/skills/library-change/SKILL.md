@@ -17,7 +17,7 @@ The pure parts carry the tests, next to the code:
 | Picking and sources     | `src/core/renditions.test.ts`, `src/core/sources.test.ts` |
 | Naming and layout       | `src/core/layout.test.ts`, `src/storage/keys.test.ts`  |
 | Listing the bucket      | `src/storage/list.test.ts`                             |
-| S3 calls                | `src/storage/storage.test.ts`, with a fake `send`      |
+| S3 calls                | `src/storage/storage.test.ts`, with a fake `fetch`     |
 | The endpoint            | `src/server/handler.test.ts`, with a fake storage      |
 | Per-field tiers         | `src/studio/tiers.test.ts`                             |
 | The CLI's plan          | `src/cli/plan.test.ts`                                 |

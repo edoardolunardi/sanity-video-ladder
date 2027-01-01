@@ -387,7 +387,7 @@ Every response has `cache-control: no-store` and the shape `{ ok: true, ... }` o
 | Export                      | What it does                                                                                     |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
 | `r2Storage(config)`         | A `StorageConfig` for R2 from `accountId`, `bucket`, keys and `publicBaseUrl`.                   |
-| `createStorage(config)`     | A `VideoStorage`: `presignUploads`, `presignDownload`, `listAssets`, `deleteAsset`, `deleteObjects`, `putObject`, `publicUrl`, `keyFromPublicUrl`, `folderFor`. The config is checked on first use. |
+| `createStorage(config)`     | A `VideoStorage`: `presignUploads`, `presignDownload`, `listAssets`, `deleteAsset`, `deleteObjects`, `putObject`, `publicUrl`, `keyFromPublicUrl`, `folderFor`. The config is checked on first use. Runs on Node and on edge runtimes such as Cloudflare Workers. |
 | `StorageConfig`             | `endpoint`, `region`, `bucket`, `accessKeyId`, `secretAccessKey`, `publicBaseUrl`, and optional `forcePathStyle` and `keyPrefix` (default `videos/`). |
 | `VideoLadderCliConfig`      | The shape `video-ladder.config.ts` exports.                                                      |
 

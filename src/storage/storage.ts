@@ -1,9 +1,8 @@
-import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { VIDEO_CACHE_CONTROL } from "../core/layout.ts";
 import { type ResolvedStorageConfig, resolveStorageConfig, type StorageConfig } from "./config.ts";
 import { buildFolder, downloadFilename, isInsidePrefix, keyFromPublicUrl, publicUrlFor, safeName } from "./keys.ts";
 import { type ListedObject, parseListing, type VideoAsset } from "./list.ts";
+import { createS3, type S3 } from "./s3.ts";
 
 // The S3 side of the pipeline. Credentials stay on the server, so this is the presigner, the listing and the
 // deletes; the browser uploads straight to the bucket through presigned PUTs and the server never handles
@@ -41,33 +40,20 @@ const UPLOAD_EXPIRY_SECONDS = 3600;
 const DOWNLOAD_EXPIRY_SECONDS = 300;
 const DEFAULT_LIST_LIMIT = 5000;
 const DELETE_BATCH = 1000;
-const SIGNED_UPLOAD_HEADERS = new Set(["content-type", "cache-control"]);
 
 /** The storage for one bucket. The config is checked, and the client created, on first use rather than
  *  here, so a host can build its endpoint at import time even where the environment is not set (a build). */
-export function createStorage(config: StorageConfig, options: { client?: S3Client } = {}): VideoStorage {
+export function createStorage(config: StorageConfig): VideoStorage {
   let resolved: ResolvedStorageConfig | undefined;
-  let client: S3Client | undefined = options.client;
+  let client: S3 | undefined;
 
   const cfg = () => {
     resolved ??= resolveStorageConfig(config);
     return resolved;
   };
 
-  // One client for the storage's lifetime, so connections are reused across calls.
   const s3 = () => {
-    const { endpoint, region, accessKeyId, secretAccessKey, forcePathStyle } = cfg();
-
-    client ??= new S3Client({
-      endpoint,
-      region,
-      forcePathStyle,
-      credentials: { accessKeyId, secretAccessKey },
-      // SDK-injected checksum query params on presigned PUTs break browser uploads against S3-compatible providers.
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-    });
-
+    client ??= createS3(cfg());
     return client;
   };
 
@@ -75,15 +61,11 @@ export function createStorage(config: StorageConfig, options: { client?: S3Clien
 
   async function deleteKeys(keys: string[]) {
     for (let index = 0; index < keys.length; index += DELETE_BATCH) {
-      const batch = keys.slice(index, index + DELETE_BATCH);
-      const result = await s3().send(
-        new DeleteObjectsCommand({ Bucket: cfg().bucket, Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true } })
-      );
-      const failed = result?.Errors ?? [];
+      const failed = await s3().deleteBatch(keys.slice(index, index + DELETE_BATCH));
 
       if (failed.length) {
         throw new Error(
-          `Could not delete ${failed.length} object(s): ${failed[0]?.Key ?? "?"} (${failed[0]?.Message ?? failed[0]?.Code ?? "unknown"}).`
+          `Could not delete ${failed.length} object(s): ${failed[0]?.key ?? "?"} (${failed[0]?.reason ?? "unknown"}).`
         );
       }
     }
@@ -94,9 +76,9 @@ export function createStorage(config: StorageConfig, options: { client?: S3Clien
     let token: string | undefined;
 
     do {
-      const page = await s3().send(new ListObjectsV2Command({ Bucket: cfg().bucket, Prefix: prefix, ContinuationToken: token }));
-      objects.push(...(page.Contents ?? []));
-      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      const page = await s3().list(prefix, token);
+      objects.push(...page.objects);
+      token = page.next;
     } while (token && objects.length < limit);
 
     return objects;
@@ -104,23 +86,16 @@ export function createStorage(config: StorageConfig, options: { client?: S3Clien
 
   return {
     async presignUploads({ filename, files }) {
-      const { bucket, keyPrefix } = cfg();
-      const folder = buildFolder(keyPrefix, filename);
+      const folder = buildFolder(cfg().keyPrefix, filename);
 
       const uploads = await Promise.all(
         files.map(async (file) => {
           const key = `${folder}/${safeName(file.name)}`;
-          const command = new PutObjectCommand({
-            Bucket: bucket,
-            Key: key,
-            ContentType: file.contentType,
-            CacheControl: VIDEO_CACHE_CONTROL,
-          });
-          // Without signableHeaders the presigner signs the host alone and drops both headers, so the object
-          // would store whatever the uploader sent. Signed, the PUT must carry exactly these values.
-          const uploadUrl = await getSignedUrl(s3(), command, {
+          // Both headers are signed, so the PUT must carry exactly these values. Left out of the signature,
+          // the object would store whatever the uploader sent.
+          const uploadUrl = await s3().presignPut(key, {
             expiresIn: UPLOAD_EXPIRY_SECONDS,
-            signableHeaders: SIGNED_UPLOAD_HEADERS,
+            headers: { "content-type": file.contentType, "cache-control": VIDEO_CACHE_CONTROL },
           });
           return { name: file.name, key, uploadUrl, publicUrl: publicUrl(key) };
         })
@@ -130,7 +105,7 @@ export function createStorage(config: StorageConfig, options: { client?: S3Clien
     },
 
     async presignDownload(keyOrUrl) {
-      const { bucket, keyPrefix, publicBaseUrl } = cfg();
+      const { keyPrefix, publicBaseUrl } = cfg();
       const input = keyOrUrl.trim();
       const fromUrl = /^https?:\/\//i.test(input) ? keyFromPublicUrl(publicBaseUrl, input) : undefined;
 
@@ -145,13 +120,10 @@ export function createStorage(config: StorageConfig, options: { client?: S3Clien
         throw new Error("Invalid object key.");
       }
 
-      const command = new GetObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        ResponseContentDisposition: `attachment; filename="${downloadFilename(key)}"`,
+      return s3().presignGet(key, {
+        expiresIn: DOWNLOAD_EXPIRY_SECONDS,
+        disposition: `attachment; filename="${downloadFilename(key)}"`,
       });
-
-      return getSignedUrl(s3(), command, { expiresIn: DOWNLOAD_EXPIRY_SECONDS });
     },
 
     async listAssets({ limit = DEFAULT_LIST_LIMIT } = {}) {
@@ -187,23 +159,14 @@ export function createStorage(config: StorageConfig, options: { client?: S3Clien
     },
 
     async putObject({ key, body, contentType }) {
-      const { bucket, keyPrefix } = cfg();
+      const { keyPrefix } = cfg();
 
       if (!isInsidePrefix(key, keyPrefix)) {
         throw new Error(`Refusing to write outside the ${keyPrefix} prefix.`);
       }
 
-      // A whole-buffer body can be replayed when the SDK retries a dropped connection; a stream cannot.
-      await s3().send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: key,
-          Body: body,
-          ContentLength: body.byteLength,
-          ContentType: contentType,
-          CacheControl: VIDEO_CACHE_CONTROL,
-        })
-      );
+      // A whole-buffer body can be sent again when a connection drops; a stream cannot.
+      await s3().put(key, body, { "content-type": contentType, "cache-control": VIDEO_CACHE_CONTROL });
 
       return { key, publicUrl: publicUrl(key), bytes: body.byteLength };
     },
